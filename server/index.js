@@ -17,6 +17,30 @@ CREATE INDEX IF NOT EXISTS ix_mem_user ON members(user);
 CREATE TABLE IF NOT EXISTS msgs(chat TEXT, id TEXT, t INTEGER, json TEXT, PRIMARY KEY(chat,id));
 CREATE INDEX IF NOT EXISTS ix_msgs ON msgs(chat,t);`);
 
+// Старые версии сохраняли время с часов телефона. Если часы участников
+// расходились, ответ мог получить время раньше исходного сообщения.
+// Восстанавливаем монотонный порядок по фактической очереди записи в SQLite.
+{
+  const rows = db.prepare("SELECT chat,id,t,json FROM msgs ORDER BY rowid ASC").all();
+  const lastByChat = new Map();
+  const fix = db.prepare("UPDATE msgs SET t=?, json=? WHERE chat=? AND id=?");
+  for (const row of rows) {
+    let t = Number(row.t) || Date.now();
+    const prev = lastByChat.get(row.chat);
+    if (prev != null && t <= prev) {
+      t = prev + 1;
+      try {
+        const message = JSON.parse(row.json);
+        message.t = t;
+        fix.run(t, JSON.stringify(message), row.chat, row.id);
+      } catch (e) {
+        fix.run(t, row.json, row.chat, row.id);
+      }
+    }
+    lastByChat.set(row.chat, t);
+  }
+}
+
 const S = (v, n) => String(v == null ? "" : v).slice(0, n);
 const getU = id => db.prepare("SELECT * FROM users WHERE id=?").get(id);
 const pub = u => ({ id: u.id, login: u.login, name: u.name, status: u.status, about: u.about, avatar: u.avatar });
@@ -54,7 +78,8 @@ const auth = (req, res, next) => {
 };
 const fullChat = id => {
   const r = db.prepare("SELECT meta FROM chats WHERE id=?").get(id); if (!r) return null;
-  const msgs = db.prepare("SELECT json FROM msgs WHERE chat=? ORDER BY t DESC LIMIT 500").all(id).reverse().map(x => JSON.parse(x.json));
+  // rowid отражает порядок, в котором сервер принял сообщения, а не часы клиентов.
+  const msgs = db.prepare("SELECT json FROM (SELECT rowid,json FROM msgs WHERE chat=? ORDER BY rowid DESC LIMIT 500) ORDER BY rowid ASC").all(id).map(x => JSON.parse(x.json));
   return { id, meta: JSON.parse(r.meta), msgs };
 };
 
@@ -105,6 +130,7 @@ app.get("/api/sync", auth, (req, res) => {
 
 app.post("/api/sync", auth, (req, res) => {
   const uid = req.uid, b = req.body || {}, cli = req.headers["x-client"], sends = [];
+  const times = {};
   let prof = null;
   try {
     db.transaction(() => {
@@ -133,11 +159,18 @@ app.post("/api/sync", auth, (req, res) => {
         const changed = [], deleted = [];
         for (const m of Array.isArray(ch.msgs) ? ch.msgs : []) {
           if (!m || typeof m.id !== "string") continue;
-          const ex = db.prepare("SELECT 1 FROM msgs WHERE chat=? AND id=?").get(id, m.id);
+          const ex = db.prepare("SELECT t FROM msgs WHERE chat=? AND id=?").get(id, m.id);
           if (!ex && (m.from !== uid || (meta.ch && meta.owner !== uid))) continue;
-          const j = JSON.stringify(m); if (j.length > 200000) continue;
-          db.prepare("INSERT OR REPLACE INTO msgs(chat,id,t,json) VALUES(?,?,?,?)").run(id, m.id, +m.t || Date.now(), j);
-          changed.push(m);
+          // Время сообщения назначает сервер. При редактировании сохраняем
+          // первоначальное время и не переносим старое сообщение в конец чата.
+          const latest = db.prepare("SELECT MAX(t) AS t FROM msgs WHERE chat=?").get(id).t || 0;
+          const serverTime = ex ? Number(ex.t) : Math.max(Date.now(), Number(latest) + 1);
+          const saved = { ...m, t: serverTime };
+          const j = JSON.stringify(saved); if (j.length > 200000) continue;
+          if (ex) db.prepare("UPDATE msgs SET json=? WHERE chat=? AND id=?").run(j, id, m.id);
+          else db.prepare("INSERT INTO msgs(chat,id,t,json) VALUES(?,?,?,?)").run(id, m.id, serverTime, j);
+          (times[id] ||= {})[m.id] = serverTime;
+          changed.push(saved);
         }
         for (const k of Array.isArray(ch.del) ? ch.del : []) {
           const ex = db.prepare("SELECT json FROM msgs WHERE chat=? AND id=?").get(id, String(k));
@@ -164,7 +197,7 @@ app.post("/api/sync", auth, (req, res) => {
   } catch (e) { return res.status(400).json({ error: e.message || "Ошибка" }); }
   for (const [t, o] of sends) emit(t, o, t === uid ? cli : undefined);
   if (prof) for (const t of clients.keys()) emit(t, { t: "user", user: prof }, t === uid ? cli : undefined);
-  res.json({ ok: true });
+  res.json({ ok: true, times });
 });
 
 // ---- загрузка файлов (фото, голосовые, документы) ----

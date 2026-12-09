@@ -168,9 +168,16 @@ async function push(){if(!D.token||!D.me||!me())return;if(busy){again=true;retur
    if(ch.meta||ch.msgs.length||ch.del.length)out.chats.push(ch)}
   for(const k in snap.c)if(!ns[k])out.delChats.push(k);
   const m1=mj(u);if(m1!==snap.me)out.me=JSON.parse(m1);
-  if(out.chats.length||out.delChats.length||out.me){await api("POST","/api/sync",out);
-   for(const ch of out.chats){const t=snap.c[ch.id]||(snap.c[ch.id]={meta:"",m:{}});if(ch.meta)t.meta=ns[ch.id].meta;ch.msgs.forEach(m=>t.m[m.id]=ns[ch.id].m[m.id]);ch.del.forEach(k=>delete t.m[k])}
-   out.delChats.forEach(k=>delete snap.c[k]);snap.me=m1;persist()}
+  if(out.chats.length||out.delChats.length||out.me){const result=await api("POST","/api/sync",out);
+   let retimed=false;
+   for(const ch of out.chats){
+    const authoritative=result.times&&result.times[ch.id]||{};
+    for(const m of ch.msgs){const serverTime=authoritative[m.id];if(serverTime&&m.t!==serverTime){m.t=serverTime;ns[ch.id].m[m.id]=JSON.stringify(m);retimed=true}}
+    const t=snap.c[ch.id]||(snap.c[ch.id]={meta:"",m:{}});if(ch.meta)t.meta=ns[ch.id].meta;ch.msgs.forEach(m=>t.m[m.id]=ns[ch.id].m[m.id]);ch.del.forEach(k=>delete t.m[k])
+   }
+   out.delChats.forEach(k=>delete snap.c[k]);snap.me=m1;persist();
+   if(retimed){renderList();if(S.active)renderMsgs()}}
+
  }catch(e){if(e==="auth")A.logout();else console.warn("sync",e)}
  busy=false;if(again){again=false;push()}}
 async function loadState(){const r=await api("GET","/api/sync"),old=Object.fromEntries(D.chats.map(c=>[c.id,c]));
@@ -190,7 +197,8 @@ function applyChat(x){(x.users||[]).forEach(u=>{if(u.id!==D.me&&!user(u.id))D.us
  for(const m of x.msgs||[]){sc.m[m.id]=JSON.stringify(m);const i=c.msgs.findIndex(y=>y.id===m.id);
   if(i<0){c.msgs.push(m);if(m.from!==D.me){const look=S.active===c.id&&S.view==="chats";if(!look)c.un[D.me]=(c.un[D.me]||0)+1;Server.emit({cid:c.id,m})}}else c.msgs[i]=m}
  for(const k of x.del||[]){c.msgs=c.msgs.filter(m=>m.id!==k);delete sc.m[k]}
- c.msgs.sort((a,b)=>a.t-b.t);persist();renderList();renderSide();if(S.active===c.id)renderMsgs()}
+ // Новые сообщения приходят от сервера в порядке приёма; не пересортировываем их по часам устройств.
+ persist();renderList();renderSide();if(S.active===c.id)renderMsgs()}
 const Server={ev:[],on(f){this.ev.push(f)},emit(e){this.ev.forEach(f=>f(e))},
  async register(name,login,pw){await start(await api("POST","/api/register",{name,login,pw}))},
  async login(login,pw){await start(await api("POST","/api/login",{login,pw}))},
