@@ -4,6 +4,6 @@
   "description": "NEXT CHAT — мессенджер (сервер + веб-клиент)",
   "main": "server/index.js",
   "scripts": { "start": "node server/index.js" },
-  "engines": { "node": ">=18" },
+  "engines": { "node": "20.x" },
   "dependencies": { "better-sqlite3": "^11.5.0", "express": "^4.21.0", "ws": "^8.18.0" }
 }
