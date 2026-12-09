@@ -59,6 +59,18 @@ const fullChat = id => {
 };
 
 app.get("/healthz", (q, r) => r.send("ok"));
+// ICE configuration for WebRTC. Configure TURN_URL, TURN_USERNAME and TURN_CREDENTIAL
+// in the hosting environment to support restrictive mobile/carrier NATs.
+app.get("/api/ice-config", (q, r) => {
+  const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+  const urls = S(process.env.TURN_URL, 500);
+  if (urls) iceServers.push({
+    urls: urls.split(",").map(x => x.trim()).filter(Boolean),
+    username: S(process.env.TURN_USERNAME, 200),
+    credential: S(process.env.TURN_CREDENTIAL, 500)
+  });
+  r.set("Cache-Control", "no-store").json({ iceServers });
+});
 
 app.post("/api/register", (req, res) => {
   const b = req.body || {}, login = S(b.login, 24).trim().toLowerCase(), name = S(b.name, 40).trim(), pw = String(b.pw || "");

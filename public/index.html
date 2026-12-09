@@ -97,7 +97,7 @@ nav button{border-radius:14px}nav button:hover{background:rgba(30,100,255,.2);bo
 .rb{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 14px;border-top:1px solid var(--line);background:rgba(30,100,255,.12);font-size:13px}.rb input{padding:6px 12px}.rb button{padding:2px 10px}
 .pinb{padding:6px 16px;border-bottom:1px solid var(--line);font-size:13px;background:rgba(0,229,255,.06)}
 .rxs{display:flex;justify-content:space-around;margin-bottom:12px}.rxs button{font-size:26px;border-radius:50%;padding:6px 10px}.mm{display:flex;flex-direction:column;gap:6px}.mm button{text-align:left}
-.m{cursor:pointer}.m code{background:rgba(0,0,0,.4);padding:1px 6px;border-radius:6px;font-family:monospace}.m a{color:var(--acc2)}
+.m{cursor:default;user-select:none;-webkit-user-select:none;touch-action:pan-y}.m code{background:rgba(0,0,0,.4);padding:1px 6px;border-radius:6px;font-family:monospace}.m a{color:var(--acc2)}
 .m.st,.m.st.me{background:none;border:0;box-shadow:none;font-size:64px;line-height:1.1;padding:0}.m.st .t{font-size:11px}
 .fl{display:flex;gap:6px;padding:0 10px 6px;overflow:auto}.fl button{padding:4px 12px;border-radius:20px;font-size:13px;white-space:nowrap}.fl .on{background:var(--acc);border-color:var(--acc2)}
 .poll{min-width:220px}.po{position:relative;display:flex;justify-content:space-between;gap:8px;padding:6px 10px;margin-top:6px;border:1px solid var(--line);border-radius:10px;overflow:hidden}.po .bar{position:absolute;left:0;top:0;bottom:0;background:rgba(0,229,255,.22);transition:width .4s}.po span:not(.bar){position:relative}.po.on{border-color:var(--acc2)}
@@ -133,7 +133,7 @@ audio{max-width:100%;height:36px;margin:4px 0}.recdot{animation:pulse 1.2s infin
  </div>
 </div>
 <div id="np" class="p" hidden></div><div id="toast"></div><div id="ov" hidden></div>
-<input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="file" accept="*/*" hidden>
 <script>
 /* ===== NEXT CHAT: клиент ===== */
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -156,7 +156,7 @@ async function api(method,url,body){let r;try{r=await fetch(BASE+url,{method,hea
  const j=await r.json().catch(()=>({}));if(!r.ok)throw r.status===401&&D.token?"auth":(j.error||"Ошибка сервера");return j}
 async function up(b,name){const r=await fetch(BASE+"/api/upload",{method:"POST",headers:{authorization:"Bearer "+D.token,"x-filename":encodeURIComponent(name||"file")},body:b}),j=await r.json().catch(()=>({}));if(!r.ok)throw j.error||"upload";return BASE+j.url}
 async function media(m){let ch=false;for(const k of["img","aud"])if(m[k]&&m[k].startsWith("data:")){const b=await(await fetch(m[k])).blob();m[k]=await up(b,(k==="aud"?"voice.":"photo.")+((b.type.split("/")[1]||"bin").split(";")[0]));ch=true}return ch}
-async function upFile(f){if(f.size>25e6)return toast("Файл больше 25 МБ");toast("⏳ Загрузка…");try{const u=await up(f,f.name);await Server.send(S.active,"",undefined,undefined,{file:{name:f.name,size:f.size,url:u}});renderMsgs();renderList()}catch(e){toast("Не удалось загрузить файл")}}
+async function upFile(f){if(f.size>25e6)return toast("Файл больше 25 МБ");toast("⏳ Загружаю файл: "+f.name);try{const u=await up(f,f.name);await Server.send(S.active,"",undefined,undefined,{file:{name:f.name,size:f.size,url:u}});renderMsgs();renderList()}catch(e){toast("Не удалось загрузить файл")}}
 /* Отправка изменений: сравниваем текущее состояние со снимком и шлём только разницу */
 async function push(){if(!D.token||!D.me||!me())return;if(busy){again=true;return}busy=true;
  try{const u=me();if(u.avatar&&u.avatar.startsWith("data:")){u.avatar=await up(await(await fetch(u.avatar)).blob(),"avatar.jpg");persist();renderTop()}
@@ -255,6 +255,8 @@ setInterval(()=>{if(rec){const s=(Date.now()-rec.t0)/1000|0,e=$("#rt");if(e)e.te
 function body(t){return esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/__([^_]+)__/g,"<i>$1</i>").replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')}
 function showRb(){const r=$("#rb"),c=chat(S.active);if(!r||!c)return;const m=c.msgs.find(x=>x.id===(S.edit||S.reply));r.hidden=!m;if(m)r.innerHTML=`<span>${S.edit?"✏ Редактирование":"↩ Ответ"}: ${esc((m.text||"📷 Фото").slice(0,60))}</span><button data-a="cancelrb">✕</button>`}
 function migrate(){const u=D.me;if(u&&!D.chats.some(c=>c.saved&&c.members[0]===u)){const c=mk("group","Избранное",[u]);c.id="saved_"+u;c.saved=true;D.chats.push(c);save()}}
+let iceReady=null;
+async function ensureIce(){if(window.NEXT_ICE)return window.NEXT_ICE;if(!iceReady)iceReady=fetch(BASE+"/api/ice-config").then(r=>r.ok?r.json():null).then(x=>window.NEXT_ICE=x&&x.iceServers||[{urls:"stun:stun.l.google.com:19302"}]).catch(()=>[{urls:"stun:stun.l.google.com:19302"}]);return iceReady}
 function mkpc(k){const pc=k.pc=new RTCPeerConnection({iceServers:window.NEXT_ICE||[{urls:"stun:stun.l.google.com:19302"}]});
  pc.onicecandidate=e=>e.candidate&&wsend({t:"sig",to:k.peer,k:"ice",c:e.candidate});
  pc.ontrack=e=>{let a=$("#ra");if(!a){a=document.createElement("audio");a.id="ra";a.autoplay=true;document.body.append(a)}a.srcObject=e.streams[0]};
@@ -269,7 +271,7 @@ async function onSig(m){const k=S.cl;
 function renderMsgs2(c,B){const q=(S.find||"").toLowerCase();let day="",h="";const pin=c.msgs.find(m=>m.id===c.pin),pb=$("#pinb");if(pb)pb.innerHTML=pin?`<div class="pinb">📌 ${esc((pin.text||"📷 Фото").slice(0,80))}</div>`:"";const cb=$(".cb");if(cb)cb.hidden=!!(c.ch&&c.owner!==D.me);
  c.msgs.forEach(m=>{if(q&&!(m.text||"").toLowerCase().includes(q))return;const d=new Date(m.t).toLocaleDateString("ru",{day:"numeric",month:"long"});if(d!==day){day=d;h+=`<div class="day">${d}</div>`}
  const o=m.from===D.me,u=user(m.from)||{name:"?"},r=m.rep&&c.msgs.find(x=>x.id===m.rep),st=/^\p{Extended_Pictographic}\uFE0F?$/u.test(m.text||""),rx=Object.entries(m.rx||{}).map(([e,a])=>`<span class="rx ${a.includes(D.me)?"on":""}" data-a="react" data-i="${m.id}|${e}">${e} ${a.length}</span>`).join("");
- h+=`<div class="m ${o?"me":""} ${st?"st":""}" data-a="mmenu" data-i="${m.id}">${!o&&c.type==="group"&&!c.saved?`<div class="n">${esc(u.name)}</div>`:""}${m.fwd?`<div class="n">↪ Переслано от ${esc(m.fwd)}</div>`:""}${r?`<div class="rep"><b>${esc((user(r.from)||{}).name||"")}</b>${esc((r.text||"📷 Фото").slice(0,70))}</div>`:""}${m.img?`<img src="${m.img}" alt="" data-a="zoom">`:""}${m.aud?`<audio controls src="${m.aud}"></audio>`:""}${m.poll?pollH(m):""}${m.file?`<a class="fil" href="${esc(m.file.url)}" target="_blank" rel="noopener" download>📄 ${esc(m.file.name)} <span class="mut sm">${(m.file.size/1048576).toFixed(1)} МБ</span></a>`:""}${st?esc(m.text):body(m.text||"")}<div class="t">${m.ed?"изменено · ":""}${fmt(m.t)}${o?" ✓✓":""}</div>${rx?`<div>${rx}</div>`:""}</div>`});
+ h+=`<div class="m ${o?"me":""} ${st?"st":""}" data-mid="${m.id}">${!o&&c.type==="group"&&!c.saved?`<div class="n">${esc(u.name)}</div>`:""}${m.fwd?`<div class="n">↪ Переслано от ${esc(m.fwd)}</div>`:""}${r?`<div class="rep"><b>${esc((user(r.from)||{}).name||"")}</b>${esc((r.text||"📷 Фото").slice(0,70))}</div>`:""}${m.img?`<img src="${m.img}" alt="" data-a="zoom">`:""}${m.aud?`<audio controls src="${m.aud}"></audio>`:""}${m.poll?pollH(m):""}${m.file?`<a class="fil" href="${esc(m.file.url)}" target="_blank" rel="noopener" download>📄 ${esc(m.file.name)} <span class="mut sm">${(m.file.size/1048576).toFixed(1)} МБ</span></a>`:""}${st?esc(m.text):body(m.text||"")}<div class="t">${m.ed?"изменено · ":""}${fmt(m.t)}${o?" ✓✓":""}</div>${rx?`<div>${rx}</div>`:""}</div>`});
  B.innerHTML=h||'<div class="empty">Сообщений нет 👋</div>';B.scrollTop=B.scrollHeight}
 function renderMsgs(){const c=chat(S.active),B=$("#msgs");if(!B||!c)return;renderMsgs2(c,B)}
 function oldMsgs(c,B){
@@ -303,13 +305,13 @@ const A={
  call(i){return A.call2();const c=chat(S.active);modal(`<div class="call">${cav(c,100)}<h3>${esc(cname(c))}</h3><p class="mut">${i}… (демо)</p><button class="pri" data-a="closem">Завершить</button></div>`)},
  closem:closeM,
  mmenu(i){const c=chat(S.active),m=c.msgs.find(x=>x.id===i),o=m.from===D.me;modal(`<div class="rxs">${["👍","❤️","🔥","😂","😮","😢"].map(e=>`<button data-a="react" data-i="${i}|${e}">${e}</button>`).join("")}</div><div class="mm"><button data-a="reply" data-i="${i}">↩ Ответить</button><button data-a="copy" data-i="${i}">📋 Копировать</button><button data-a="fwd" data-i="${i}">➡ Переслать</button><button data-a="pinm" data-i="${i}">📌 ${c.pin===i?"Открепить":"Закрепить"}</button>${o&&m.text?`<button data-a="editm" data-i="${i}">✏ Изменить</button>`:""}${o?`<button data-a="delm" data-i="${i}">🗑 Удалить</button>`:""}</div>`)},
- async call2(){const c=chat(S.active);if(!c||c.type!=="dm")return toast("Звонки доступны в личных чатах");if(S.cl||S.inc)return;if(!ws||ws.readyState!==1)return toast("Нет связи с сервером");
+ async call2(){await ensureIce();const c=chat(S.active);if(!c||c.type!=="dm")return toast("Звонки доступны в личных чатах");if(S.cl||S.inc)return;if(!ws||ws.readyState!==1)return toast("Нет связи с сервером");
  const k=S.cl={c,peer:other(c).id,t0:0,mute:false,out:true,ice:[]};
  try{k.ms=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){S.cl=null;return toast("🎤 Нет доступа к микрофону")}
  callUI("Вызов…");const pc=mkpc(k);k.ms.getTracks().forEach(t=>pc.addTrack(t,k.ms));await pc.setLocalDescription(await pc.createOffer());
  wsend({t:"sig",to:k.peer,k:"offer",cid:c.id,sdp:pc.localDescription});
  setTimeout(()=>{if(S.cl===k&&!k.t0)A.cend()},45000)},
-async cacc(){const i=S.inc;if(!i)return;S.inc=null;closeM();const k=S.cl={c:i.c,peer:i.m.from,t0:0,mute:false,out:false,ice:i.ice};
+async cacc(){await ensureIce();const i=S.inc;if(!i)return;S.inc=null;closeM();const k=S.cl={c:i.c,peer:i.m.from,t0:0,mute:false,out:false,ice:i.ice};
  try{k.ms=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){S.cl=null;wsend({t:"sig",to:k.peer,k:"end"});return toast("🎤 Нет доступа к микрофону")}
  callUI("Соединение…");const pc=mkpc(k);k.ms.getTracks().forEach(t=>pc.addTrack(t,k.ms));await pc.setRemoteDescription(i.m.sdp);await flush(k);await pc.setLocalDescription(await pc.createAnswer());wsend({t:"sig",to:k.peer,k:"answer",sdp:pc.localDescription})},
 cdec(){const i=S.inc;if(!i)return;S.inc=null;wsend({t:"sig",to:i.m.from,k:"end"});closeM()},
@@ -348,7 +350,27 @@ react(i){const[k,e]=i.split("|"),m=chat(S.active).msgs.find(x=>x.id===k);m.rx=m.
  tog(i){D.set[i]=!D.set[i];save();applyTheme();renderMain()},acc(i){D.set.acc=i;save();applyTheme()},
  reset(){localStorage.removeItem(K);location.reload()},
  logout(){D.me=null;D.token=null;D.users=[];D.chats=[];D.notifs=[];try{ws&&ws.close()}catch(e){}ws=null;persist();renderAuth()}};
-document.addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(t){A[t.dataset.a]?.(t.dataset.i,t);return}
+// Контекстное меню сообщения: долгое нажатие на телефоне, правая кнопка на ПК.
+let holdTimer=null, holdTarget=null, suppressMsgClick=false;
+const clearHold=()=>{if(holdTimer)clearTimeout(holdTimer);holdTimer=null;holdTarget=null};
+document.addEventListener("pointerdown",e=>{
+ const m=e.target.closest("#msgs .m[data-mid]");
+ if(!m || e.target.closest("a,button,audio,input,video"))return;
+ clearHold(); holdTarget=m;
+ if(e.pointerType==="touch" || e.pointerType==="pen"){
+  holdTimer=setTimeout(()=>{if(holdTarget===m){suppressMsgClick=true;A.mmenu(m.dataset.mid);}},520);
+ }
+});
+document.addEventListener("pointerup",clearHold);
+document.addEventListener("pointercancel",clearHold);
+document.addEventListener("contextmenu",e=>{
+ const m=e.target.closest("#msgs .m[data-mid]");
+ if(!m)return;
+ e.preventDefault();A.mmenu(m.dataset.mid);
+});
+document.addEventListener("click",e=>{
+ if(suppressMsgClick){suppressMsgClick=false;return;}
+ const t=e.target.closest("[data-a]");if(t){A[t.dataset.a]?.(t.dataset.i,t);return}
  if(!e.target.closest("#np,.hb"))$("#np").hidden=true;if(!e.target.closest(".sw"))$("#res").hidden=true;if(e.target.id==="ov")closeM()});
 document.addEventListener("keydown",e=>{if(e.key==="Enter"){if(e.target.id==="mi")A.send();if(["al","ap","an"].includes(e.target.id))A.auth()}if(e.key==="Escape")closeM()});
 $("#file").addEventListener("change",e=>{const f=e.target.files[0],m=e.target.dataset.mode;e.target.value="";e.target.dataset.mode="";if(!f)return;
